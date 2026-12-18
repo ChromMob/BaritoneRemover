@@ -39,6 +39,7 @@ dependencies {
     implementation "net.kyori:adventure-text-serializer-plain:4.17.0"
 
     testImplementation "junit:junit:4.13.2"
+    testImplementation "org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT"
 }
 
 shadowJar {
