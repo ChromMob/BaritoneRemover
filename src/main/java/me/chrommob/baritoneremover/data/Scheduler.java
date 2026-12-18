@@ -7,18 +7,20 @@ import org.bukkit.Server;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
-import java.util.HashMap;
 import java.util.Map;
-import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public class Scheduler {
-    private BaritoneRemover plugin;
+    private final BaritoneRemover plugin;
     private static final boolean isFolia;
     private static final MethodHandle execute;
     private static final MethodHandle runAtFixedRate;
-    private final Map<Integer, Object> tasks = new HashMap<>();
+    private final Map<Integer, Object> tasks = new ConcurrentHashMap<>();
+    private final AtomicInteger nextTaskId = new AtomicInteger(1);
     private static final Object globalRegionScheduler;
+
     public Scheduler(BaritoneRemover plugin) {
         this.plugin = plugin;
     }
@@ -35,35 +37,37 @@ public class Scheduler {
             isFolia1 = false;
         }
         isFolia = isFolia1;
-        if (isFolia) {
+        if (isFolia && Bukkit.getServer() != null) {
             Class<? extends Server> serverClass = Bukkit.getServer().getClass();
-            Object globalRegionScheduler = null;
+            Object globalRegionSchedulerObj = null;
             try {
                 for (Method method : serverClass.getMethods()) {
                     if (method.getName().equals("getGlobalRegionScheduler")) {
-                        globalRegionScheduler = method.invoke(Bukkit.getServer());
+                        globalRegionSchedulerObj = method.invoke(Bukkit.getServer());
                         break;
                     }
                 }
             } catch (Throwable e) {
                 e.printStackTrace();
             }
-            globalRegionScheduler1 = globalRegionScheduler;
-            try {
-                MethodHandles.Lookup lookup = MethodHandles.lookup();
-                for (Method method : globalRegionScheduler.getClass().getMethods()) {
-                    if (method.getName().equals("execute")) {
-                        execute1 = lookup.unreflect(method);
+            globalRegionScheduler1 = globalRegionSchedulerObj;
+            if (globalRegionSchedulerObj != null) {
+                try {
+                    MethodHandles.Lookup lookup = MethodHandles.lookup();
+                    for (Method method : globalRegionSchedulerObj.getClass().getMethods()) {
+                        if (method.getName().equals("execute")) {
+                            execute1 = lookup.unreflect(method);
+                        }
+                        if (method.getName().equals("runAtFixedRate")) {
+                            runAtFixedRate1 = lookup.unreflect(method);
+                        }
+                        if (execute1 != null && runAtFixedRate1 != null) {
+                            break;
+                        }
                     }
-                    if (method.getName().equals("runAtFixedRate")) {
-                        runAtFixedRate1 = lookup.unreflect(method);
-                    }
-                    if (execute1 != null && runAtFixedRate1 != null) {
-                        break;
-                    }
+                } catch (Throwable e) {
+                    e.printStackTrace();
                 }
-            } catch (Throwable e) {
-                e.printStackTrace();
             }
         }
         globalRegionScheduler = globalRegionScheduler1;
@@ -102,8 +106,7 @@ public class Scheduler {
                     delay = 1;
                 }
                 Object res = runAtFixedRate.invoke(globalRegionScheduler, plugin, (Consumer<?>) (task) -> runnable.run(), delay, period);
-                Random random = new Random();
-                int id = random.nextInt();
+                int id = nextTaskId.getAndUpdate(v -> v == Integer.MAX_VALUE ? 1 : v + 1);
                 tasks.put(id, res);
                 return id;
             } catch (Throwable e) {
@@ -120,11 +123,13 @@ public class Scheduler {
             return;
         }
         if (isFolia) {
-            try {
-                tasks.get(id).getClass().getMethod("cancel").invoke(tasks.get(id));
-                tasks.remove(id);
-            } catch (Throwable e) {
-                e.printStackTrace();
+            Object task = tasks.remove(id);
+            if (task != null) {
+                try {
+                    task.getClass().getMethod("cancel").invoke(task);
+                } catch (Throwable e) {
+                    e.printStackTrace();
+                }
             }
         } else {
             Bukkit.getScheduler().cancelTask(id);

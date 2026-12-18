@@ -14,10 +14,21 @@ public final class PacketData {
     private final boolean finishedMining;
     private final boolean placedBlock;
     private final BlockTargetData blockTargetData;
+    private final long tick;
+    private final boolean onGround;
+    private final int hotbarSlot;
+    private final boolean cancelledMining;
 
     public PacketData(CheckType checkType, int index, long timeStamp, PositionData positionData,
             RotationData rotationData, boolean mining, boolean finishedMining, boolean placedBlock,
             BlockTargetData blockTargetData) {
+        this(checkType, index, timeStamp, positionData, rotationData, mining, finishedMining, placedBlock,
+                blockTargetData, 0L, false, -1, false);
+    }
+
+    public PacketData(CheckType checkType, int index, long timeStamp, PositionData positionData,
+            RotationData rotationData, boolean mining, boolean finishedMining, boolean placedBlock,
+            BlockTargetData blockTargetData, long tick, boolean onGround, int hotbarSlot, boolean cancelledMining) {
         this.checkType = checkType;
         this.index = index;
         this.timeStamp = timeStamp;
@@ -27,6 +38,10 @@ public final class PacketData {
         this.finishedMining = finishedMining;
         this.placedBlock = placedBlock;
         this.blockTargetData = blockTargetData;
+        this.tick = tick;
+        this.onGround = onGround;
+        this.hotbarSlot = hotbarSlot;
+        this.cancelledMining = cancelledMining;
     }
 
     public int index() {
@@ -61,6 +76,22 @@ public final class PacketData {
         return blockTargetData;
     }
 
+    public long tick() {
+        return tick;
+    }
+
+    public boolean onGround() {
+        return onGround;
+    }
+
+    public int hotbarSlot() {
+        return hotbarSlot;
+    }
+
+    public boolean cancelledMining() {
+        return cancelledMining;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (obj == this)
@@ -70,27 +101,39 @@ public final class PacketData {
         PacketData that = (PacketData) obj;
         return this.index == that.index &&
                 this.timeStamp == that.timeStamp &&
+                this.checkType == that.checkType &&
                 Objects.equals(this.positionData, that.positionData) &&
                 Objects.equals(this.rotationData, that.rotationData) &&
                 this.mining == that.mining &&
                 this.finishedMining == that.finishedMining &&
-                this.placedBlock == that.placedBlock;
+                this.placedBlock == that.placedBlock &&
+                this.tick == that.tick &&
+                this.onGround == that.onGround &&
+                this.hotbarSlot == that.hotbarSlot &&
+                this.cancelledMining == that.cancelledMining;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(index, timeStamp, positionData, rotationData, mining, finishedMining);
+        return Objects.hash(checkType, index, timeStamp, positionData, rotationData, mining, finishedMining,
+                placedBlock, tick, onGround, hotbarSlot, cancelledMining);
     }
 
     @Override
     public String toString() {
         return "PacketData[" +
+                "checkType=" + checkType + ", " +
                 "index=" + index + ", " +
                 "timeStamp=" + timeStamp + ", " +
                 "positionData=" + positionData + ", " +
                 "rotationData=" + rotationData + ", " +
                 "mining=" + mining + ", " +
-                "finishedMining=" + finishedMining + ']';
+                "finishedMining=" + finishedMining + ", " +
+                "placedBlock=" + placedBlock + ", " +
+                "tick=" + tick + ", " +
+                "onGround=" + onGround + ", " +
+                "hotbarSlot=" + hotbarSlot + ", " +
+                "cancelledMining=" + cancelledMining + ']';
     }
 
     public double distance(PacketData other) {

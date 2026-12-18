@@ -7,6 +7,8 @@ public enum CheckType {
     MINING,
     MINED,
     PLACE,
+    SLOT_CHANGE,
+    TICK,
     ANY,
     AGGREGATE,
     NONE
