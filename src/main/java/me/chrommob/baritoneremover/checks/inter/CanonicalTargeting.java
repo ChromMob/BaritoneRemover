@@ -11,8 +11,8 @@ public final class CanonicalTargeting {
     private static final double MAX_DISTANCE = 5.25;
     private static final float MIN_TURN = 2.0f;
     // Baritone's default look behavior varies yaw more than pitch while aiming at block centers.
-    private static final double MAX_MINING_PITCH_ERROR = 0.12;
-    private static final double MAX_MINING_YAW_ERROR = 1.2;
+    private static final double MAX_MINING_PITCH_ERROR = 0.15;
+    private static final double MAX_MINING_YAW_ERROR = 2.25;
     private static final double MIN_MINING_PREVIOUS_ERROR = 3.0;
     private static final float MIN_MINING_TURN = 3.0f;
 
@@ -21,17 +21,25 @@ public final class CanonicalTargeting {
 
     public static Result evaluate(PositionData position, RotationData current, RotationData previous,
             BlockTargetData target) {
+        return evaluateWithEyeHeight(position, target.eyeHeight(), current, previous, target);
+    }
+
+    public static Result evaluateWithEyeHeight(PositionData position, double eyeHeight, RotationData current,
+            RotationData previous, BlockTargetData target) {
         Result best = null;
-        double eyeHeight = target.eyeHeight();
         if (target.includeBlockCenter()) {
             best = closer(best, evaluatePoint(position, eyeHeight, current, previous, target.x() + 0.5,
                     target.y() + 0.5, target.z() + 0.5));
         }
         if (target.hasValidFace()) {
             if (target.placement()) {
-                // Baritone's pathing placer deliberately aims at this lower-quarter point.
+                // Baritone's MovementHelper aims at y+0.25 for side faces (faceY==0),
+                // whereas vertical faces (UP/DOWN) target the face surface y+1.0 / y+0.0.
+                double targetY = target.faceY() == 0
+                        ? target.y() + 0.25
+                        : target.y() + 0.5 + target.faceY() * 0.5;
                 best = closer(best, evaluatePoint(position, eyeHeight, current, previous,
-                        target.x() + 0.5 + target.faceX() * 0.5, target.y() + 0.25 + target.faceY() * 0.5,
+                        target.x() + 0.5 + target.faceX() * 0.5, targetY,
                         target.z() + 0.5 + target.faceZ() * 0.5));
             } else {
                 best = closer(best, evaluatePoint(position, eyeHeight, current, previous,

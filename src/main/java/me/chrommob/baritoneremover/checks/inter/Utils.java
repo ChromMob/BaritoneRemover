@@ -1,27 +1,33 @@
 package me.chrommob.baritoneremover.checks.inter;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class Utils {
     public static List<Integer> computePattern(List<Integer> indexes) {
-        List<Integer> pattern = new ArrayList<>();
-        int diff = indexes.get(1) - indexes.get(0);
-
+        if (indexes == null || indexes.size() < 2) {
+            return Collections.emptyList();
+        }
+        List<Integer> pattern = new ArrayList<>(indexes.size() - 1);
         for (int i = 1; i < indexes.size(); i++) {
             pattern.add(indexes.get(i) - indexes.get(i - 1));
         }
-
-        pattern.add(0, diff); // Add the initial difference as the first element
         return pattern;
     }
 
     public static GraphResult getGraph(List<Double> values) {
+        if (values == null || values.isEmpty()) {
+            return new GraphResult(0, 0);
+        }
         double largest = 0;
 
         for (double value : values) {
             if (value > largest)
                 largest = value;
+        }
+        if (largest <= 0.0) {
+            return new GraphResult(0, values.size());
         }
 
         int GRAPH_HEIGHT = 2;

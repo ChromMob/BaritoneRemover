@@ -12,7 +12,7 @@ import me.chrommob.baritoneremover.data.types.PacketData;
 import me.chrommob.baritoneremover.data.types.RotationData;
 
 @CheckData(name = "TargetLock", identifier = "C", checkType = CheckType.MINED,
-        description = "Checks for Baritone's fixed 26-degree traverse-mining pitch with sustained yaw jitter")
+        description = "Checks for Baritone sustained mining pitch lock with active yaw jitter")
 public final class TargetLockC extends Check {
     private static final long MIN_MINING_DURATION_MILLIS = 150L;
     private static final long MAX_MINING_DURATION_MILLIS = 10_000L;
@@ -26,7 +26,8 @@ public final class TargetLockC extends Check {
 
     @Override
     public void run() {
-        if (playerData.isBedrock()) {
+        if (playerData.isBedrock() || playerData.isRecentTeleport(10)
+                || playerData.isInVehicle() || playerData.isGliding()) {
             return;
         }
         PacketDatas packets = playerData.packetDataList();
@@ -53,7 +54,7 @@ public final class TargetLockC extends Check {
         RotationData previousRotation = null;
         for (int index = start.index() + 1; index < finish.index(); index++) {
             PacketData packet = packets.get(index);
-            if (packet.rotationData() == null) {
+            if (packet == null || packet.rotationData() == null) {
                 continue;
             }
             RotationData rotation = packet.rotationData();
@@ -89,8 +90,14 @@ public final class TargetLockC extends Check {
                 + pitchMovement + " pitchSpread=" + pitchSpread + " averagePitch=" + averagePitch + " targets="
                 + distinctTargets);
         if (distinctTargets >= REQUIRED_DISTINCT_TARGETS) {
+            targetTracker.clear();
             increaseVl(FLAG_AMOUNT);
         }
     }
 
+    @Override
+    public void resetState() {
+        super.resetState();
+        targetTracker.clear();
+    }
 }
