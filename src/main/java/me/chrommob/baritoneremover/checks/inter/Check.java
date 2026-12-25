@@ -1,6 +1,9 @@
 package me.chrommob.baritoneremover.checks.inter;
 
 import me.chrommob.baritoneremover.BaritoneRemover;
+import me.chrommob.baritoneremover.api.event.BaritoneEvent;
+import me.chrommob.baritoneremover.api.event.BaritoneFlagEvent;
+import me.chrommob.baritoneremover.api.event.BaritonePunishEvent;
 import me.chrommob.baritoneremover.config.ConfigData;
 import me.chrommob.baritoneremover.config.ConfigManager;
 import me.chrommob.baritoneremover.data.PlayerData;
@@ -9,6 +12,7 @@ import net.kyori.adventure.text.TextReplacementConfig;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -32,6 +36,10 @@ public abstract class Check {
     private volatile long latestFlag = 0L;
 
     public Check(PlayerData playerData) {
+        this(playerData, null);
+    }
+
+    protected Check(PlayerData playerData, ConfigData configOverride) {
         CheckData checkData = this.getClass().getAnnotation(CheckData.class);
         boolean annotationPresent = checkData != null;
         this.name = annotationPresent ? checkData.name() : "Unknown";
@@ -40,8 +48,13 @@ public abstract class Check {
         CheckType annotatedType = annotationPresent ? checkData.checkType() : CheckType.NONE;
         this.hidden = annotationPresent && checkData.hidden();
 
-        ConfigManager cm = ConfigManager.getInstance();
-        ConfigData configData = cm != null ? cm.getConfigData(this.getClass()) : null;
+        ConfigData configData;
+        if (configOverride != null) {
+            configData = configOverride;
+        } else {
+            ConfigManager cm = ConfigManager.getInstance();
+            configData = cm != null ? cm.getConfigData(this.getClass()) : null;
+        }
         boolean cfgEnabled = configData == null || configData.enable();
         this.enabled = cfgEnabled && annotatedType != CheckType.NONE;
         this.checkType = cfgEnabled ? annotatedType : CheckType.NONE;
@@ -61,9 +74,50 @@ public abstract class Check {
         if (hidden) {
             return;
         }
+        if (amount <= 0) {
+            int vl = currentVl.addAndGet(amount);
+            if (vl < 0) {
+                currentVl.set(0);
+            }
+            return;
+        }
+        int previousVl = currentVl.get();
+        int proposedVl = previousVl + amount;
+        if (proposedVl <= 0) {
+            currentVl.set(0);
+            return;
+        }
+
         long now = playerData.packetDataList().currentTimeMillis();
+        int proposedTotalFlags = totalFlags.get() + 1;
+        boolean punishConfigured = isPunishConfigured();
+        boolean willPunish = proposedVl >= punishVl && punishConfigured;
+        Player player = resolvePlayer();
+
+        BaritoneFlagEvent flagEvent = new BaritoneFlagEvent(
+                isAsyncDispatch(),
+                player,
+                playerName,
+                playerData.uuid(),
+                name,
+                identifier,
+                description,
+                checkType,
+                previousVl,
+                amount,
+                proposedVl,
+                punishVl,
+                proposedTotalFlags,
+                now,
+                willPunish
+        );
+        dispatchEvent(flagEvent);
+        if (flagEvent.isCancelled()) {
+            return;
+        }
+
         latestFlag = now;
-        totalFlags.incrementAndGet();
+        int actualTotalFlags = totalFlags.incrementAndGet();
         int vl = currentVl.addAndGet(amount);
         if (vl <= 0) {
             if (vl < 0) {
@@ -74,7 +128,27 @@ public abstract class Check {
         alert(vl);
         if (vl >= punishVl) {
             currentVl.set(0);
-            punish();
+            if (punishConfigured) {
+                BaritonePunishEvent punishEvent = new BaritonePunishEvent(
+                        isAsyncDispatch(),
+                        player,
+                        playerName,
+                        playerData.uuid(),
+                        name,
+                        identifier,
+                        description,
+                        checkType,
+                        vl,
+                        punishVl,
+                        actualTotalFlags,
+                        now,
+                        punishment
+                );
+                dispatchEvent(punishEvent);
+                if (!punishEvent.isCancelled()) {
+                    punish();
+                }
+            }
         }
     }
 
@@ -92,6 +166,39 @@ public abstract class Check {
         currentVl.set(0);
         totalFlags.set(0);
         latestFlag = 0L;
+    }
+
+    private boolean isPunishConfigured() {
+        return punish && punishment != null && !punishment.trim().isEmpty();
+    }
+
+    private Player resolvePlayer() {
+        if (Bukkit.getServer() == null) {
+            return null;
+        }
+        if (playerData.uuid() != null) {
+            Player byUuid = Bukkit.getPlayer(playerData.uuid());
+            if (byUuid != null) {
+                return byUuid;
+            }
+        }
+        return Bukkit.getPlayerExact(playerName);
+    }
+
+    private static boolean isAsyncDispatch() {
+        return Bukkit.getServer() == null || !Bukkit.isPrimaryThread();
+    }
+
+    protected void dispatchEvent(BaritoneEvent event) {
+        if (Bukkit.getServer() != null) {
+            Bukkit.getPluginManager().callEvent(event);
+        }
+    }
+
+    protected void executePunishment(String command) {
+        if (BaritoneRemover.scheduler() != null && Bukkit.getServer() != null) {
+            BaritoneRemover.scheduler().run(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
+        }
     }
 
     private void alert(int vl) {
@@ -130,12 +237,10 @@ public abstract class Check {
     }
 
     private void punish() {
-        if (!punish || punishment == null || punishment.trim().isEmpty()) {
+        if (!isPunishConfigured()) {
             return;
         }
-        if (BaritoneRemover.scheduler() != null && Bukkit.getServer() != null) {
-            BaritoneRemover.scheduler().run(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), punishment));
-        }
+        executePunishment(punishment);
     }
 
     public CheckType checkType() {

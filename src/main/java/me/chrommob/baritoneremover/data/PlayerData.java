@@ -35,6 +35,7 @@ public class PlayerData {
     private static final int MAX_PENDING_PLACEMENTS = 16;
 
     private final String name;
+    private final UUID uuid;
     private final boolean isBedrock;
     private final Checks checksRegistry;
     private final AtomicBoolean debugConsole = new AtomicBoolean(false);
@@ -89,6 +90,7 @@ public class PlayerData {
 
         Player bukkitPlayer = Bukkit.getServer() != null ? Bukkit.getPlayerExact(name) : null;
         UUID resolvedUuid = uuid != null ? uuid : (bukkitPlayer != null ? bukkitPlayer.getUniqueId() : null);
+        this.uuid = resolvedUuid;
         ConfigManager cm = ConfigManager.getInstance();
         this.isBedrock = cm != null
                 && cm.floodgateApi() != null
@@ -394,6 +396,10 @@ public class PlayerData {
 
     public String name() {
         return name;
+    }
+
+    public UUID uuid() {
+        return uuid;
     }
 
     public void runChecks(CheckType updateType) {
