@@ -53,6 +53,10 @@ public final class MiningAimTracker {
         return true;
     }
 
+    public synchronized void clear() {
+        targets.clear();
+    }
+
     private static final class Sample {
         private final OptionalDouble pitch;
         private final long time;

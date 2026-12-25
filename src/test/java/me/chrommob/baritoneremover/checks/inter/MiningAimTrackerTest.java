@@ -47,4 +47,17 @@ public class MiningAimTrackerTest {
             assertFalse(tracker.record("block-" + i, OptionalDouble.of(25.0), i * 100L));
         }
     }
+
+    @Test
+    public void clearDropsPendingEvidence() {
+        MiningAimTracker tracker = new MiningAimTracker(3, 4, 60_000L);
+        assertFalse(tracker.record("a", OptionalDouble.of(10.0), 0L));
+        assertFalse(tracker.record("b", OptionalDouble.of(20.0), 1_000L));
+
+        tracker.clear();
+
+        assertFalse(tracker.record("c", OptionalDouble.of(30.0), 2_000L));
+        assertFalse(tracker.record("d", OptionalDouble.of(40.0), 3_000L));
+        assertTrue(tracker.record("e", OptionalDouble.of(50.0), 4_000L));
+    }
 }

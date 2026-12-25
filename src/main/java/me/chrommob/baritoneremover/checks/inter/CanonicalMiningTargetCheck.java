@@ -19,8 +19,9 @@ public abstract class CanonicalMiningTargetCheck extends Check {
     }
 
     @Override
-    public final void run() {
-        if (playerData.isBedrock()) {
+    public final synchronized void run() {
+        if (playerData.isBedrock() || playerData.isSpectator() || playerData.isRecentTeleport(10)
+                || playerData.isInVehicle() || playerData.isGliding()) {
             return;
         }
         PacketDatas packets = playerData.packetDataList();
@@ -28,7 +29,7 @@ public abstract class CanonicalMiningTargetCheck extends Check {
         if (action == null || action.blockTargetData() == null) {
             return;
         }
-        CanonicalTargeting.Result result = MiningTargeting.evaluate(packets, action, maxActionDelayMillis);
+        CanonicalTargeting.Result result = evaluateResult(packets, action, maxActionDelayMillis);
         boolean match = result != null && isEvidence(result);
         if (match) {
             debug("precise mining aim: pitchError=" + result.currentPitchError() + " yawError="
@@ -39,6 +40,17 @@ public abstract class CanonicalMiningTargetCheck extends Check {
         if (tracker.record(action.blockTargetData().key(), pitch, action.timeStamp())) {
             increaseVl(FLAG_AMOUNT);
         }
+    }
+
+    @Override
+    public synchronized void resetState() {
+        super.resetState();
+        tracker.clear();
+    }
+
+    protected CanonicalTargeting.Result evaluateResult(PacketDatas packets, PacketData action,
+            long maxActionDelayMillis) {
+        return MiningTargeting.evaluate(packets, action, maxActionDelayMillis);
     }
 
     protected abstract boolean isEvidence(CanonicalTargeting.Result result);

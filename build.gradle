@@ -1,10 +1,11 @@
 plugins {
     id 'java'
+    id 'maven-publish'
     id 'com.gradleup.shadow' version '9.6.1'
 }
 
 group = 'me.chrommob'
-version = '1.5.9'
+version = '1.6.0'
 
 repositories {
     mavenCentral()
@@ -39,6 +40,7 @@ dependencies {
     implementation "net.kyori:adventure-text-serializer-plain:4.17.0"
 
     testImplementation "junit:junit:4.13.2"
+    testImplementation "org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT"
 }
 
 shadowJar {
@@ -58,6 +60,8 @@ java {
     if (JavaVersion.current() < javaVersion) {
         toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
     }
+    withSourcesJar()
+    withJavadocJar()
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -66,11 +70,28 @@ tasks.withType(JavaCompile).configureEach {
     }
 }
 
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
+    options.addStringOption('Xdoclint:none', '-quiet')
+    failOnError = false
+}
+
 processResources {
     def props = [version: version]
     inputs.properties props
     filteringCharset 'UTF-8'
     filesMatching('plugin.yml') {
         expand props
+    }
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            groupId = project.group.toString()
+            artifactId = rootProject.name
+            version = project.version.toString()
+        }
     }
 }

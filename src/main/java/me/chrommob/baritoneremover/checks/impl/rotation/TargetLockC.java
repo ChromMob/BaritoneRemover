@@ -12,7 +12,7 @@ import me.chrommob.baritoneremover.data.types.PacketData;
 import me.chrommob.baritoneremover.data.types.RotationData;
 
 @CheckData(name = "TargetLock", identifier = "C", checkType = CheckType.MINED,
-        description = "Checks for Baritone's fixed 26-degree traverse-mining pitch with sustained yaw jitter")
+        description = "Checks for Baritone sustained mining pitch lock with active yaw jitter")
 public final class TargetLockC extends Check {
     private static final long MIN_MINING_DURATION_MILLIS = 150L;
     private static final long MAX_MINING_DURATION_MILLIS = 10_000L;
@@ -26,7 +26,8 @@ public final class TargetLockC extends Check {
 
     @Override
     public void run() {
-        if (playerData.isBedrock()) {
+        if (playerData.isBedrock() || playerData.isSpectator() || playerData.isRecentTeleport(10)
+                || playerData.isInVehicle() || playerData.isGliding()) {
             return;
         }
         PacketDatas packets = playerData.packetDataList();
@@ -46,6 +47,10 @@ public final class TargetLockC extends Check {
         BlockTargetData target = start.blockTargetData();
         int samples = 0;
         double yawMovement = 0.0;
+        double netYaw = 0.0;
+        int yawSignFlips = 0;
+        double prevSignedDyaw = 0.0;
+        boolean hasPrevSignedDyaw = false;
         double pitchMovement = 0.0;
         double pitchSum = 0.0;
         double minimumPitch = Double.MAX_VALUE;
@@ -53,7 +58,7 @@ public final class TargetLockC extends Check {
         RotationData previousRotation = null;
         for (int index = start.index() + 1; index < finish.index(); index++) {
             PacketData packet = packets.get(index);
-            if (packet.rotationData() == null) {
+            if (packet == null || packet.rotationData() == null) {
                 continue;
             }
             RotationData rotation = packet.rotationData();
@@ -62,7 +67,18 @@ public final class TargetLockC extends Check {
             minimumPitch = Math.min(minimumPitch, rotation.pitch());
             maximumPitch = Math.max(maximumPitch, rotation.pitch());
             if (previousRotation != null) {
-                yawMovement += rotation.differenceYaw(previousRotation);
+                double signedDyaw = me.chrommob.baritoneremover.checks.inter.RotationMath
+                        .signedDeltaYaw(previousRotation.yaw(), rotation.yaw());
+                yawMovement += Math.abs(signedDyaw);
+                netYaw += signedDyaw;
+                if (hasPrevSignedDyaw && Math.abs(signedDyaw) > 0.02 && Math.abs(prevSignedDyaw) > 0.02
+                        && signedDyaw * prevSignedDyaw < 0.0) {
+                    yawSignFlips++;
+                }
+                if (Math.abs(signedDyaw) > 0.02) {
+                    prevSignedDyaw = signedDyaw;
+                    hasPrevSignedDyaw = true;
+                }
                 pitchMovement += rotation.differencePitch(previousRotation);
             }
             previousRotation = rotation;
@@ -71,10 +87,11 @@ public final class TargetLockC extends Check {
         double averagePitch = samples == 0 ? 0.0 : pitchSum / samples;
         double pitchSpread = samples == 0 ? 0.0 : maximumPitch - minimumPitch;
         boolean sustainedLock = SustainedMiningPattern.matches(samples, yawMovement, pitchMovement, pitchSpread,
-                averagePitch);
+                averagePitch, yawSignFlips, netYaw);
         if (!sustainedLock) {
             if (playerData.isDebug()) {
                 debug("traverse candidate rejected: samples=" + samples + " yawMovement=" + yawMovement
+                        + " netYaw=" + netYaw + " flips=" + yawSignFlips
                         + " pitchMovement=" + pitchMovement + " pitchSpread=" + pitchSpread + " averagePitch="
                         + averagePitch);
             }
@@ -85,12 +102,19 @@ public final class TargetLockC extends Check {
         if (distinctTargets == 0) {
             return;
         }
-        debug("traverse target evidence: samples=" + samples + " yawMovement=" + yawMovement + " pitchMovement="
-                + pitchMovement + " pitchSpread=" + pitchSpread + " averagePitch=" + averagePitch + " targets="
-                + distinctTargets);
+        debug("traverse target evidence: samples=" + samples + " yawMovement=" + yawMovement
+                + " netYaw=" + netYaw + " flips=" + yawSignFlips
+                + " pitchMovement=" + pitchMovement + " pitchSpread=" + pitchSpread + " averagePitch=" + averagePitch
+                + " targets=" + distinctTargets);
         if (distinctTargets >= REQUIRED_DISTINCT_TARGETS) {
+            targetTracker.clear();
             increaseVl(FLAG_AMOUNT);
         }
     }
 
+    @Override
+    public void resetState() {
+        super.resetState();
+        targetTracker.clear();
+    }
 }
