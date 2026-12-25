@@ -25,4 +25,8 @@ public final class DistinctTargetTracker {
         targets.put(target, now);
         return targets.size();
     }
+
+    public synchronized void clear() {
+        targets.clear();
+    }
 }

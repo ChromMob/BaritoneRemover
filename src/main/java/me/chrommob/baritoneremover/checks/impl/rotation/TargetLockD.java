@@ -10,7 +10,7 @@ import me.chrommob.baritoneremover.data.PlayerData;
         description = "Checks for repeated precise aim held on distinct mining targets")
 public final class TargetLockD extends CanonicalMiningTargetCheck {
     public TargetLockD(PlayerData playerData) {
-        super(playerData, 12, 15, 90_000L, 300L);
+        super(playerData, 10, 15, 90_000L, 300L);
     }
 
     @Override

@@ -7,100 +7,123 @@ import me.chrommob.baritoneremover.data.PacketDatas;
 import me.chrommob.baritoneremover.data.PlayerData;
 import me.chrommob.baritoneremover.data.types.PacketData;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
-@CheckData(name = "TimeBetween", identifier = "A", description = "Checks the time it took to start mining a block after mining the previous block", checkType = CheckType.MINING)
+@CheckData(name = "TimeBetween", identifier = "A",
+        description = "Checks for repeated inhumanly fast large rotations between non-instant block breaks",
+        checkType = CheckType.MINING)
 public class TimeBetweenA extends Check {
+    private static final int WINDOW_SIZE = 10;
+    private static final long WINDOW_MILLIS = 30_000L;
+    private static final long MIN_PREV_BREAK_MILLIS = 100L;
+    private static final long MAX_TICK_DELTA = 60L;
+    private static final long MAX_ROTATION_AGE_TICKS = 5L;
+    private static final float MIN_DISTANCE = 35.0f;
+    private static final double MAX_TIME_PER_DEGREE = 1.35;
+    private static final double MAX_STD_DEV = 25.0;
+    private static final int MIN_FAST_IN_WINDOW = 4;
+    private static final int FLAG_AMOUNT = 2;
+
+    private final Deque<Sample> lastRotates = new ArrayDeque<>(WINDOW_SIZE);
+
     public TimeBetweenA(PlayerData playerData) {
         super(playerData);
     }
 
-    private List<Float> lastRotates = new ArrayList<>();
-
     @Override
-    public void run() {
-        PacketDatas packetDatas = playerData.packetDataList();
-        //Shouldn't happen but just in case
-        if (packetDatas.size(CheckType.MINING) == 0) {
+    public synchronized void run() {
+        if (playerData.isBedrock() || playerData.isCreativeMode() || playerData.isSpectator()
+                || playerData.isRecentTeleport(10)
+                || playerData.isInVehicle() || playerData.isGliding()) {
             return;
         }
-        //Shouldn't happen but just in case
+        PacketDatas packetDatas = playerData.packetDataList();
         PacketData latest = packetDatas.getLatest(CheckType.MINING);
         if (latest == null) {
             return;
         }
-        //Check if the player previously mined a block we don't want to flag them if they haven't
         PacketData previous = packetDatas.getPrevious(latest, CheckType.MINED);
         if (previous == null) {
             return;
         }
-        //We need to find latest rotation data of the player before they started mining the block
-        PacketData latestRotation = packetDatas.getLatest(CheckType.ROTATION);
-        PacketData latestFlying = packetDatas.getLatest(CheckType.FLYING);
-        if (latestRotation == null && latestFlying == null) {
+        PacketData prevStart = packetDatas.getPrevious(previous, CheckType.MINING);
+        if (prevStart == null || (previous.timeStamp() - prevStart.timeStamp()) < MIN_PREV_BREAK_MILLIS) {
             return;
         }
-        PacketData latestRotationInfo;
-        if (latestRotation == null) {
-            latestRotationInfo = latestFlying;
-        } else if (latestFlying == null) {
-            latestRotationInfo = latestRotation;
-        } else {
-            latestRotationInfo = latestRotation.timeStamp() > latestFlying.timeStamp() ? latestRotation : latestFlying;
-        }
-        //We need to find the previous rotation data of the player before they finished mining the previous block
-        PacketData previousRotation = packetDatas.getPrevious(previous, CheckType.ROTATION);
-        PacketData previousFlying = packetDatas.getPrevious(previous, CheckType.FLYING);
-        if (previousRotation == null && previousFlying == null) {
+        if (latest.blockTargetData() != null && previous.blockTargetData() != null
+                && latest.blockTargetData().key().equals(previous.blockTargetData().key())) {
             return;
         }
-        PacketData previousRotationInfo;
-        if (previousRotation == null) {
-            previousRotationInfo = previousFlying;
-        } else if (previousFlying == null) {
-            previousRotationInfo = previousRotation;
-        } else {
-            previousRotationInfo = previousRotation.timeStamp() > previousFlying.timeStamp() ? previousRotation : previousFlying;
+        long tickDelta = latest.tick() - previous.tick();
+        if (tickDelta <= 0L || tickDelta > MAX_TICK_DELTA) {
+            return;
         }
+
+        PacketData latestRotationInfo = packetDatas.getPrevious(latest, CheckType.ROTATION, CheckType.FLYING);
+        PacketData previousRotationInfo = packetDatas.getPrevious(previous, CheckType.ROTATION, CheckType.FLYING);
+        if (latestRotationInfo == null || latestRotationInfo.rotationData() == null
+                || previousRotationInfo == null || previousRotationInfo.rotationData() == null) {
+            return;
+        }
+        if (latest.tick() - latestRotationInfo.tick() > MAX_ROTATION_AGE_TICKS
+                || previous.tick() - previousRotationInfo.tick() > MAX_ROTATION_AGE_TICKS) {
+            return;
+        }
+
         float distance = latestRotationInfo.rotationData().distance(previousRotationInfo.rotationData());
-        if (distance == 0) {
+        if (distance < MIN_DISTANCE) {
             return;
         }
-        long time = latest.timeStamp() - previous.timeStamp();
-        if (time <= 0) {
-            debug("timeA is lower or equal to 0 this shouldn't happen (" + time + ")");
+
+        long now = latest.timeStamp();
+        double timeToRotate = (tickDelta * 50.0) / distance;
+        lastRotates.addLast(new Sample(now, timeToRotate));
+        while (lastRotates.size() > WINDOW_SIZE
+                || (!lastRotates.isEmpty() && (now - lastRotates.peekFirst().timestamp) > WINDOW_MILLIS)) {
+            lastRotates.pollFirst();
+        }
+        if (lastRotates.size() < MIN_FAST_IN_WINDOW) {
             return;
         }
-        float timeToRotate = (float) time / distance;
-        if (lastRotates.size() >= 10) {
-            lastRotates.remove(0);
-        }
-        lastRotates.add(timeToRotate);
-        if (lastRotates.size() < 2) {
-            return;
-        }
-        double sum = 0;
-        for (float number : lastRotates) {
-            sum += number;
+
+        double sum = 0.0;
+        int fastCount = 0;
+        for (Sample sample : lastRotates) {
+            sum += sample.value;
+            if (sample.value <= MAX_TIME_PER_DEGREE) {
+                fastCount++;
+            }
         }
         double mean = sum / lastRotates.size();
-
-        double squaredDifferencesSum = 0;
-        for (float number : lastRotates) {
-            double difference = number - mean;
-            squaredDifferencesSum += difference * difference;
+        double squaredDiffSum = 0.0;
+        for (Sample sample : lastRotates) {
+            double diff = sample.value - mean;
+            squaredDiffSum += diff * diff;
         }
+        double standardDeviation = Math.sqrt(squaredDiffSum / lastRotates.size());
 
-        double meanOfSquaredDifferences = squaredDifferencesSum / lastRotates.size();
-
-        double standardDeviation = Math.sqrt(meanOfSquaredDifferences);
-        if (standardDeviation < 10000)
-            return;
-        debug("timeToRotateA: " + timeToRotate + " standardDeviation: " + standardDeviation);
-        if (timeToRotate > 2) {
+        debug("timeToRotateA=" + timeToRotate + " tickDelta=" + tickDelta + " dist=" + distance
+                + " stdDev=" + standardDeviation + " fastCount=" + fastCount);
+        if (standardDeviation > MAX_STD_DEV || timeToRotate > MAX_TIME_PER_DEGREE || fastCount < MIN_FAST_IN_WINDOW) {
             return;
         }
-        increaseVl(Math.round((1/timeToRotate)));
+        increaseVl(FLAG_AMOUNT);
+    }
+
+    @Override
+    public synchronized void resetState() {
+        super.resetState();
+        lastRotates.clear();
+    }
+
+    private static final class Sample {
+        private final long timestamp;
+        private final double value;
+
+        private Sample(long timestamp, double value) {
+            this.timestamp = timestamp;
+            this.value = value;
+        }
     }
 }
